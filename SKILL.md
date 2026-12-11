@@ -82,6 +82,7 @@ proxy off
 - `assets/proxy.sh` — 已调试好的代理助手，实现 `proxy on/off/status/node/nodes/use/delay/ip/conns/test`
 - `assets/proxy` — PATH 中的可执行薄封装，供非交互式场景使用
 - `references/commands.md` — 命令表、文件布局、控制接口与排障说明；遇到节点切换、选择组变化、geodata 缺失等问题时读取
+- `AGENTS.md` / `CLAUDE.md` — 面向非 CodeBuddy 编码 agent 的通用入口说明
 
 ## Constraints
 

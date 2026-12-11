@@ -1,6 +1,6 @@
 # mihomo-headless-setup
 
-一个 CodeBuddy skill：给一个 `.deb` 安装包和一份 YAML 配置，自动把 Clash Verge Rev / Mihomo 配成纯终端可用的代理环境。
+一套可移植的终端代理配置工具：给一个 `.deb` 安装包和一份用户自备的 YAML 配置，自动把 Clash Verge Rev / Mihomo 配成纯终端可用的代理环境。CodeBuddy 可以把它当 skill 自动加载；其他 AI 可通过 `AGENTS.md` / `CLAUDE.md` 或直接调用脚本使用。
 
 ## 重要：YAML 配置请自备
 
@@ -33,6 +33,28 @@ bash scripts/setup_mihomo.sh <deb路径> <你自己的config.yaml路径>
 
 详见 `SKILL.md` 和 `references/commands.md`。
 
-## 安装到 CodeBuddy
+## 在不同 AI 中使用
+
+### CodeBuddy
 
 把这个目录放到 `~/.codebuddy/skills/mihomo-headless-setup/` 即可。之后给 CodeBuddy 一个 deb 包和你的 YAML 配置，说“从头配置”就会触发。
+
+### Codex CLI / Cursor / Cline / Aider 等
+
+仓库根目录的 `AGENTS.md` 会被多数编码 agent 自动读取。把仓库放到项目里，或直接告诉 agent 仓库路径，它就能按里面的流程执行。
+
+### Claude Code
+
+读取 `CLAUDE.md`（完整流程指向 `AGENTS.md`）。
+
+### 其他 AI
+
+只要能执行 shell，直接让它运行：
+
+```bash
+bash <仓库路径>/scripts/setup_mihomo.sh <deb路径> <config.yaml路径>
+```
+
+或者在提示词里写明：“阅读这个仓库的 `README.md`、`AGENTS.md` 和 `scripts/setup_mihomo.sh`，按里面的流程配置。”
+
+安装完成后的 `proxy` 命令与 AI 无关，任何终端都能直接用。
