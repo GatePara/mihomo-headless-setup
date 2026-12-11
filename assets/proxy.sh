@@ -3,8 +3,8 @@
 # 交互式：source ~/.config/mihomo/proxy.sh 后使用 proxy on/off/status/node/test/ip/conns/nodes/use/delay
 # 直接执行：~/.config/mihomo/proxy.sh start|stop|restart|status|node|... （on/start 只管理后台进程）
 
-MIHOMO_HOME="$HOME/.config/mihomo"
-MIHOMO_BIN="$(command -v verge-mihomo 2>/dev/null || printf '%s' /usr/bin/verge-mihomo)"
+MIHOMO_HOME="${MIHOMO_HOME:-$HOME/.config/mihomo}"
+MIHOMO_BIN="${MIHOMO_BIN:-$(command -v verge-mihomo 2>/dev/null || command -v mihomo 2>/dev/null || command -v clash-meta 2>/dev/null || command -v clash 2>/dev/null || printf '%s' /usr/bin/verge-mihomo)}"
 MIHOMO_CONFIG="$MIHOMO_HOME/config.yaml"
 MIHOMO_PIDFILE="$MIHOMO_HOME/mihomo.pid"
 MIHOMO_LOGFILE="$MIHOMO_HOME/mihomo.log"
@@ -353,6 +353,157 @@ proxy_delay() {
   printf '\n'
 }
 
+proxy_auto() {
+  local keyword="${1:-}"
+  local timeout="${MIHOMO_AUTO_TIMEOUT:-3000}"
+  local parallel="${MIHOMO_AUTO_PARALLEL:-8}"
+  if ! _mihomo_alive; then
+    printf 'mihomo 未运行，请先执行 proxy on\n' >&2
+    return 1
+  fi
+  _mihomo_resolve_selector || return 1
+  local json best delay name
+  json="$(_mihomo_selector_json)" || return 1
+  best="$(MIHOMO_API="$MIHOMO_API" MIHOMO_AUTO_TIMEOUT="$timeout" MIHOMO_AUTO_PARALLEL="$parallel" \
+    python3 -c '
+import json, os, sys, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+api = os.environ.get("MIHOMO_API", "http://127.0.0.1:9091")
+timeout_ms = int(os.environ.get("MIHOMO_AUTO_TIMEOUT", "3000"))
+workers = int(os.environ.get("MIHOMO_AUTO_PARALLEL", "8"))
+kw = (sys.argv[1] if len(sys.argv) > 1 else "").lower()
+nodes = json.load(sys.stdin).get("all", [])
+targets = [n for n in nodes if not kw or kw in n.lower()]
+if not targets:
+    sys.exit(0)
+
+probe = urllib.parse.quote("http://www.gstatic.com/generate_204", safe="")
+url_tpl = api + "/proxies/{name}/delay?url=" + probe + "&timeout=" + str(timeout_ms)
+
+def test(name):
+    req = url_tpl.format(name=urllib.parse.quote(name, safe=""))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_ms / 1000.0 + 2) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        delay = data.get("delay")
+        if isinstance(delay, (int, float)):
+            return (int(delay), name)
+    except Exception:
+        pass
+    return None
+
+results = []
+with ThreadPoolExecutor(max_workers=workers) as pool:
+    for item in pool.map(test, targets):
+        if item is not None:
+            results.append(item)
+if not results:
+    sys.exit(0)
+results.sort(key=lambda x: (x[0], x[1]))
+print("{}\t{}".format(results[0][0], results[0][1]))
+' "$keyword" <<<"$json")" || return 1
+  if [[ -z "$best" ]]; then
+    printf '没有找到匹配且可连通的节点（关键字=%s，超时=%sms）\n' "${keyword:-全部}" "$timeout" >&2
+    return 1
+  fi
+  IFS=$'\t' read -r delay name <<<"$best"
+  printf '自动选中: %s（延迟 %sms，关键字=%s）\n' "$name" "$delay" "${keyword:-全部}"
+  proxy_use "$name"
+}
+
+_mihomo_fetch_config() {
+  local url="$1" dest="$2" raw="${2}.raw"
+  if ! curl -fsSL --http1.1 --retry 3 --retry-all-errors \
+      --max-time "${MIHOMO_FETCH_TIMEOUT:-40}" -o "$raw" "$url"; then
+    printf '下载配置失败: %s\n' "$url" >&2
+    rm -f "$raw"
+    return 1
+  fi
+  if ! python3 - "$raw" "$dest" <<'PY'
+import base64, gzip, re, sys
+
+raw_path, out_path = sys.argv[1], sys.argv[2]
+data = open(raw_path, "rb").read()
+
+def looks_like_clash(text):
+    return ("proxies:" in text or "proxy-groups:" in text) and \
+           ("port:" in text or "rules:" in text or "proxy-groups:" in text)
+
+candidates = []
+try:
+    candidates.append(data.decode("utf-8-sig"))
+except UnicodeDecodeError:
+    pass
+try:
+    compact = re.sub(rb"\s+", b"", data)
+    decoded = base64.b64decode(compact, validate=True)
+    if decoded[:2] == b"\x1f\x8b":
+        try:
+            decoded = gzip.decompress(decoded)
+        except Exception:
+            pass
+    candidates.append(decoded.decode("utf-8-sig"))
+except Exception:
+    pass
+
+for text in candidates:
+    if looks_like_clash(text):
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(text)
+        sys.exit(0)
+sys.exit(1)
+PY
+  then
+    printf '配置内容无法识别（既不是明文 YAML，也不是 base64/gzip 订阅）\n' >&2
+    rm -f "$raw" "$dest"
+    return 1
+  fi
+  rm -f "$raw"
+}
+
+proxy_import() {
+  local url="${1:-}"
+  if [[ -z "$url" ]]; then
+    printf '用法: proxy import <订阅链接>\n' >&2
+    return 2
+  fi
+  command -v curl >/dev/null 2>&1 || { printf '缺少 curl\n' >&2; return 1; }
+  local tmp
+  tmp="$MIHOMO_HOME/config.yaml.import.$$"
+  _mihomo_fetch_config "$url" "$tmp" || return 1
+  if ! "$MIHOMO_BIN" -t -d "$MIHOMO_HOME" -f "$tmp"; then
+    printf '新配置校验失败，原配置未改动\n' >&2
+    rm -f "$tmp"
+    return 1
+  fi
+  if [[ -f "$MIHOMO_HOME/config.yaml" ]]; then
+    cp -p "$MIHOMO_HOME/config.yaml" "$MIHOMO_HOME/config.yaml.bak.$(date +%Y%m%d%H%M%S)"
+  fi
+  mv "$tmp" "$MIHOMO_HOME/config.yaml"
+  chmod 600 "$MIHOMO_HOME/config.yaml"
+  printf '%s\n' "$url" > "$MIHOMO_HOME/subscription.url"
+  chmod 600 "$MIHOMO_HOME/subscription.url"
+  printf '配置已导入: %s\n' "$MIHOMO_HOME/config.yaml"
+  if _mihomo_alive; then
+    _mihomo_daemon_stop
+    _mihomo_daemon_start
+    printf 'mihomo 已重启以加载新配置\n'
+  fi
+}
+
+proxy_update() {
+  local url_file="$MIHOMO_HOME/subscription.url"
+  if [[ ! -f "$url_file" ]]; then
+    printf '尚未保存订阅链接，请先执行: proxy import <订阅链接>\n' >&2
+    return 1
+  fi
+  local url
+  url="$(cat "$url_file")"
+  [[ -n "$url" ]] || { printf '订阅链接为空，请重新执行 proxy import\n' >&2; return 1; }
+  proxy_import "$url"
+}
+
 proxy_ip() {
   printf '经代理出口 IP: '
   curl -sS --max-time 8 -x "$MIHOMO_HTTP" https://api.ipify.org 2>/dev/null || printf '获取失败'
@@ -400,8 +551,11 @@ proxy() {
     nodes|list)    proxy_nodes ;;
     use|select)    proxy_use "${2:-}" ;;
     delay|latency) proxy_delay "${2:-}" ;;
+    auto|best)     proxy_auto "${2:-}" ;;
+    import|sub)    proxy_import "${2:-}" ;;
+    update|reload) proxy_update ;;
     *)
-      printf '用法: proxy {on|off|restart|status|node|test|ip|conns|nodes|use <序号|名称>|delay [名称]}\n' >&2
+      printf '用法: proxy {on|off|restart|status|node|test|ip|conns|nodes|use <序号|名称>|delay [名称]|auto [关键字]|import <链接>|update}\n' >&2
       return 2
       ;;
   esac
