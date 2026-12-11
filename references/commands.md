@@ -50,6 +50,7 @@ proxy off
 - 脚本使用 `verge-mihomo -d ~/.config/mihomo -f ~/.config/mihomo/config.yaml`。
 - 默认模式来自配置的 `mode`，通常是 `Rule`；`GLOBAL` 选择器只在全局模式下生效。
 - TUN 默认关闭，不接管系统流量；终端代理靠 `http_proxy/https_proxy/all_proxy`。
+- `proxy on` 会临时设置 git 全局 `http.proxy`、`https.proxy` 和 `core.sshCommand`，`proxy off` 会恢复为开启前的值。
 - `allow-lan: false` 时只监听 `127.0.0.1`。
 - 外部控制接口为 `http://127.0.0.1:9091`（无 secret）。
 

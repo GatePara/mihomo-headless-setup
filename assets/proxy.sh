@@ -160,23 +160,63 @@ NO_PROXY|_MIHOMO_OLD_UPPER_NO
 EOF
 }
 
+_mihomo_git_save() {
+  command -v git >/dev/null 2>&1 || return 0
+  _MIHOMO_OLD_GIT_HTTP="$(git config --global --get http.proxy 2>/dev/null || true)"
+  _MIHOMO_OLD_GIT_HTTPS="$(git config --global --get https.proxy 2>/dev/null || true)"
+  _MIHOMO_OLD_GIT_SSH="$(git config --global --get core.sshCommand 2>/dev/null || true)"
+  export _MIHOMO_OLD_GIT_HTTP _MIHOMO_OLD_GIT_HTTPS _MIHOMO_OLD_GIT_SSH
+}
+
+_mihomo_git_restore() {
+  command -v git >/dev/null 2>&1 || return 0
+  local key saved
+  while IFS='|' read -r key saved; do
+    if [[ -n "${!saved-}" ]]; then
+      git config --global "$key" "${!saved}" 2>/dev/null || true
+    else
+      git config --global --unset "$key" 2>/dev/null || true
+    fi
+    unset "$saved"
+  done <<'EOF'
+http.proxy|_MIHOMO_OLD_GIT_HTTP
+https.proxy|_MIHOMO_OLD_GIT_HTTPS
+core.sshCommand|_MIHOMO_OLD_GIT_SSH
+EOF
+}
+
+_mihomo_git_apply() {
+  command -v git >/dev/null 2>&1 || { printf '[提示] 未找到 git，跳过 git 代理配置\n'; return 0; }
+  git config --global http.proxy "$MIHOMO_HTTP"
+  git config --global https.proxy "$MIHOMO_HTTP"
+  if command -v nc >/dev/null 2>&1; then
+    git config --global core.sshCommand \
+      "ssh -o ConnectTimeout=5 -o ProxyCommand=\"nc -X connect -x 127.0.0.1:7890 %h %p\""
+  else
+    printf '[提示] 未找到 nc，SSH 类型 git remote 未配置代理\n'
+  fi
+}
+
 proxy_on() {
   _mihomo_daemon_start || return 1
   if [[ -z "${_MIHOMO_ENV_ACTIVE-}" ]]; then
     _mihomo_env_save
+    _mihomo_git_save
     export _MIHOMO_ENV_ACTIVE=1
   fi
   export http_proxy="$MIHOMO_HTTP" https_proxy="$MIHOMO_HTTP" all_proxy="$MIHOMO_SOCKS"
   export HTTP_PROXY="$MIHOMO_HTTP" HTTPS_PROXY="$MIHOMO_HTTP" ALL_PROXY="$MIHOMO_SOCKS"
   export no_proxy="$MIHOMO_NO_PROXY" NO_PROXY="$MIHOMO_NO_PROXY"
-  printf '代理已开启：HTTP/HTTPS=%s，ALL=%s\n' "$MIHOMO_HTTP" "$MIHOMO_SOCKS"
+  _mihomo_git_apply
+  printf '代理已开启：HTTP/HTTPS=%s，ALL=%s，git 已配置代理\n' "$MIHOMO_HTTP" "$MIHOMO_SOCKS"
 }
 
 proxy_off() {
   if [[ -n "${_MIHOMO_ENV_ACTIVE-}" ]]; then
+    _mihomo_git_restore
     _mihomo_env_restore
     unset _MIHOMO_ENV_ACTIVE
-    printf '代理环境变量已还原\n'
+    printf '代理环境变量与 git 配置已还原\n'
   else
     printf '代理环境变量未由本脚本设置，保持不变\n'
   fi
@@ -198,6 +238,9 @@ proxy_status() {
   fi
   printf 'http_proxy=%s\nhttps_proxy=%s\nall_proxy=%s\nno_proxy=%s\n' \
     "${http_proxy:-<未设置>}" "${https_proxy:-<未设置>}" "${all_proxy:-<未设置>}" "${no_proxy:-<未设置>}"
+  if command -v git >/dev/null 2>&1; then
+    printf 'git http.proxy=%s\n' "$(git config --global --get http.proxy 2>/dev/null || printf '<未设置>')"
+  fi
   printf '配置: %s\n日志: %s\n' "$MIHOMO_CONFIG" "$MIHOMO_LOGFILE"
 }
 

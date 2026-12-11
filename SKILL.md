@@ -20,8 +20,9 @@ description: This skill should be used when a user provides a Debian/Ubuntu .deb
 ## Required inputs
 
 - 一个有效的 Debian `.deb` 包路径（通常是 `Clash.Verge_*_amd64.deb`）
-- 一份 Clash/Mihomo 格式的 `config.yaml` 路径
+- **一份由用户自备的 Clash/Mihomo 格式 `config.yaml`**；本技能与仓库不含任何 YAML 配置，也不会下载订阅
 - 目标机器为 Debian/Ubuntu 系，且具备 `sudo` 权限
+- 已验证的安装包来源：Clash Verge Rev v2.5.10 release，<https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.5.10>
 
 ## Workflow
 

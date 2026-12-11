@@ -1,0 +1,16 @@
+# 用户自备的配置与订阅数据，禁止提交
+config.yaml
+*.yaml
+*.yml
+
+# 安装包与运行时数据
+*.deb
+*.log
+cache.db
+proxy.pid
+
+# 本地规则数据副本（运行时从系统资源目录复制）
+geosite.dat
+geoip.dat
+Country.mmdb
+ASN.mmdb
