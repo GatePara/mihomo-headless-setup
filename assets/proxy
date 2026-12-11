@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# 非交互式入口：交互式终端中 .bashrc 加载的 proxy() 函数会覆盖此脚本，
+# 因此直接输入 proxy on/off 即可同时管理进程和当前 shell 的代理环境变量。
+. "$HOME/.config/mihomo/proxy.sh"
+
+if [[ "${1:-}" == "on" || "${1:-}" == "start" ]]; then
+  proxy "$@"
+  rc=$?
+  [[ $rc -eq 0 ]] && printf '当前终端如需一并设置代理变量，请执行: source ~/.config/mihomo/proxy.sh; proxy on\n'
+  exit "$rc"
+else
+  proxy "$@"
+fi
